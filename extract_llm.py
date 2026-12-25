@@ -221,14 +221,16 @@ class KamusExtractor:
                     folded = ascii_fold(a)
                     upper_only = folded.isupper() and len(folded) > 1
                     alias_map.setdefault(folded.lower(), (canon, acr, upper_only, folded))
-            aliases = sorted(alias_map, key=len, reverse=True)
+            aliases = sorted((a for a in alias_map if a), key=len, reverse=True)
+            if not aliases:
+                continue
             rx = re.compile(r"(?<![\w-])(" + "|".join(re.escape(a) for a in aliases) + r")(?![\w-])",
                             re.IGNORECASE)
             self.patterns[t] = (rx, alias_map)
 
     def extract(self, w):
         text = ascii_fold(" ".join([w["title"], w.get("keywords", ""), w["abstract"]]))
-        out = {}
+        out = {t: [] for t in ENTITY_TYPES}
         for t, (rx, alias_map) in self.patterns.items():
             items, seen = [], set()
             for m in rx.finditer(text):

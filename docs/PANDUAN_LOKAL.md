@@ -138,9 +138,13 @@ Neo4j Desktop (gratis) atau Docker: buat database, catat password, lalu:
 ```powershell
 $env:NEO4J_PASSWORD="password_kamu"
 python upload_aura.py --data data --dry-run
-python upload_aura.py --data data --wipe --yes --similar-k 10
+python upload_aura.py --data data --wipe --yes
 python upload_aura.py --data data --recommend <ID peneliti>
 ```
+
+Relasi `MIRIP` (rekomendasi tersimpan, untuk visual di Neo4j Bloom/Browser) bersifat opsional:
+tambahkan `--similar-k 10 --similar-min-works 3` pada perintah muat. Untuk korpus penuh,
+langkah ini bisa makan 10–20 menit karena rekomendasi dihitung untuk setiap peneliti.
 
 Untuk AuraDB Free, data harus dipotong dulu:
 `python make_subset.py --data data --max-works 4000`, lalu
@@ -181,7 +185,9 @@ Buka http://localhost:8000. Pemuatan pertama membangun model (lalu disimpan di
 | kgrec stats | ±8 detik |
 | export-interests | ±40 detik |
 | evaluasi offline (2.000 query, 8 metode) | ±1 menit |
-| sensitivitas (500 query, 6 h × 44 kombinasi alpha/gamma) | **[lihat catatan uji skala]** |
+| sensitivitas (500 query, 6 h × 44 kombinasi alpha/gamma) | ±1,5 menit (2.000 query: ±6 menit) |
+| membangun model untuk web (`app.py`, pertama kali) | ±10 detik, memori puncak ±850 MB |
+| satu rekomendasi di web | 5–25 milidetik |
 
 Laptop yang lebih lambat bisa butuh 2–3 kali lipat. Ekstraksi LLM bergantung pada API
 (mode batch: beberapa jam).

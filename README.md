@@ -222,7 +222,7 @@ Hasil di `data/eval/` (CSV, Markdown, PNG) siap dipindah ke BAB IV.
 ```bash
 $env:NEO4J_PASSWORD="password_kamu"
 python upload_aura.py --data data --dry-run                       # hitung node/relasi
-python upload_aura.py --data data --wipe --yes --similar-k 10     # Neo4j Desktop / Docker
+python upload_aura.py --data data --wipe --yes                    # Neo4j Desktop / Docker
 python upload_aura.py --data data --recommend A5012345678         # demo query Cypher
 python make_subset.py --data data --max-works 4000                # AuraDB Free
 python upload_aura.py --subset data/subset --uri neo4j+s://xxxx.databases.neo4j.io --interests data/kg/interests.csv

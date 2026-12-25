@@ -269,6 +269,7 @@ class KG:
         membaca ulang CSV. Dipakai untuk ablasi & analisis sensitivitas."""
         import copy
         new = copy.copy(self)
+        new.__dict__.pop("_inst_masks", None)
         for k, v in kw.items():
             setattr(new, k, dict(DEFAULT_BETA, **v) if k == "beta" else v)
         new._build()
@@ -348,8 +349,11 @@ class KG:
     def candidate_mask(self, a=None, exclude_coauthors=True, institution=None, min_works=1):
         mask = self.n_works_author >= min_works
         if institution:
-            inst = set(institution if isinstance(institution, (list, set, tuple)) else [institution])
-            mask &= np.array([bool(inst.intersection(x)) for x in self.author_inst])
+            inst = frozenset(institution if isinstance(institution, (list, set, tuple)) else [institution])
+            cache = self.__dict__.setdefault("_inst_masks", {})
+            if inst not in cache:
+                cache[inst] = np.array([bool(inst.intersection(x)) for x in self.author_inst])
+            mask &= cache[inst]
         if a is not None:
             mask[a] = False
             if exclude_coauthors:
@@ -559,17 +563,21 @@ class KG:
         return out
 
     # ---- query teks (cold start, mis. mahasiswa baru)
+    def _entity_forms(self):
+        """Bentuk nama/alias ternormalisasi per entitas (dihitung sekali)."""
+        forms = self.__dict__.get("_forms")
+        if forms is None:
+            forms = {t: [[f for f in {norm_text(x) for x in [name] + aliases} if len(f.strip()) >= 3]
+                         for name, aliases in zip(self.ent_names[t], self.ent_aliases[t])] for t in self.types}
+            self._forms = forms
+        return forms
+
     def match_entities(self, text):
+        """Entitas yang nama/aliasnya muncul utuh (batas kata) di teks."""
         q = norm_text(text)
         found = {}
-        for t in self.types:
-            hits = []
-            for i, (name, aliases) in enumerate(zip(self.ent_names[t], self.ent_aliases[t])):
-                for form in [name] + aliases:
-                    f = norm_text(form)
-                    if len(f.strip()) >= 3 and f in q:
-                        hits.append(i)
-                        break
+        for t, per_entity in self._entity_forms().items():
+            hits = [i for i, fs in enumerate(per_entity) if any(f in q for f in fs)]
             if hits:
                 found[t] = hits
         return found

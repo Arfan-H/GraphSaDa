@@ -3,7 +3,6 @@ import json
 from types import SimpleNamespace as NS
 
 import anthropic
-import pytest
 
 import extract_llm as ex
 from common import read_csv, write_csv
