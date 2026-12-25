@@ -12,7 +12,7 @@ const KIND_LABEL = { peneliti: "Peneliti", publikasi: "Publikasi", topik_oa: "To
   metode: "Metode", dataset: "Dataset", objek: "Objek" };
 let META = null;
 let current = null;            // peneliti yang sedang dibuka
-let net = null, nodes = null, edges = null, fitTimer = null;
+let net = null, nodes = null, edges = null;
 
 async function api(path, opts = {}) {
   // Pratinjau statis (tools/export_preview.py) memasang mesin rekomendasi di browser sebagai STATIC_API.
@@ -41,9 +41,13 @@ function initGraph() {
   edges = new vis.DataSet();
   net = new vis.Network($("#graph"), { nodes, edges }, {
     autoResize: true,
-    physics: { solver: "barnesHut", barnesHut: { gravitationalConstant: -7000, springLength: 130, avoidOverlap: 0.2 },
-      stabilization: { iterations: 200 } },
-    interaction: { hover: true, tooltipDelay: 120, navigationButtons: false, keyboard: true },
+    layout: { randomSeed: 7 },
+    // fisika hanya dipakai sebentar untuk menghitung tata letak (settle), setelah itu dimatikan
+    // supaya graph diam dan mudah dibaca
+    physics: { enabled: false, solver: "barnesHut",
+      barnesHut: { gravitationalConstant: -16000, springLength: 200, avoidOverlap: 1 },
+      stabilization: { enabled: true, iterations: 300, updateInterval: 50, fit: false } },
+    interaction: { hover: true, tooltipDelay: 120, navigationButtons: false, keyboard: true, zoomSpeed: 0.6 },
     nodes: { font: { color: css("--text"), size: 13, face: "system-ui" }, borderWidth: 1 },
     edges: { color: { color: css("--edge"), highlight: css("--accent") }, width: 1,
       font: { size: 9, color: css("--muted"), strokeWidth: 0, align: "middle" },
@@ -60,6 +64,7 @@ function initGraph() {
   });
   drawLegend();
   $("#graph-reset").addEventListener("click", () => { nodes.clear(); edges.clear(); setGraphTitle("Graph"); });
+  $("#graph-fit").addEventListener("click", () => net.fit({ animation: { duration: 300 } }));
   // tema bisa diganti penampil (atribut data-theme): warnai ulang graph & legenda
   new MutationObserver(() => {
     net.setOptions({ nodes: { font: { color: css("--text") } },
@@ -81,43 +86,103 @@ function styleNode(n) {
     const query = n.role === "query", cand = n.role === "kandidat";
     return { ...base, label: short(n.label, 28), shape: "dot", size: query || cand ? 22 : 14,
       color: { background: color, border: query ? css("--text") : color },
-      borderWidth: query ? 3 : 1, font: { size: query || cand ? 14 : 12 } };
+      borderWidth: query ? 3 : 1, font: { size: query || cand ? 16 : 14 } };
   }
   if (n.kind === "publikasi") {
-    return { ...base, label: short(n.label, 34) + (n.year ? `\n(${n.year})` : ""), shape: "box",
-      color: { background: css("--panel"), border: color }, font: { size: 10, color: css("--text") },
+    return { ...base, label: short(n.label, 30) + (n.year ? `\n(${n.year})` : ""), shape: "box",
+      color: { background: css("--panel"), border: color }, font: { size: 13, color: css("--text") },
       margin: 6, widthConstraint: { maximum: 170 } };
   }
   return { ...base, label: short(n.label, 30), shape: "ellipse",
-    color: { background: color, border: color }, font: { color: "#ffffff", size: 12 } };
+    color: { background: color, border: color }, font: { color: "#ffffff", size: 14 } };
 }
-function addGraph(g, { replace = false } = {}) {
+// replace: graph baru (tata letak dihitung dari awal lalu dipaskan ke layar).
+// anchor: id node yang diklik; node lama dipaku di tempatnya dan node baru muncul melingkarinya.
+function addGraph(g, { replace = false, anchor = null } = {}) {
   if (replace) { nodes.clear(); edges.clear(); }
-  g.nodes.forEach((n) => { if (!nodes.get(n.id)) nodes.add(styleNode(n)); });
+  const fresh = g.nodes.filter((n, i, all) => !nodes.get(n.id) && all.findIndex((m) => m.id === n.id) === i);
+  const at = anchor && nodes.get(anchor) ? net.getPositions([anchor])[anchor] : null;
+  if (fresh.length && !replace) nodes.update(nodes.getIds().map((id) => ({ id, fixed: true })));
+  fresh.forEach((n, i) => {
+    const node = styleNode(n);
+    if (at) {
+      const a = (2 * Math.PI * i) / fresh.length;
+      node.x = at.x + 180 * Math.cos(a);
+      node.y = at.y + 180 * Math.sin(a);
+    }
+    nodes.add(node);
+  });
   g.edges.forEach((e) => {
     const id = `${e.from}|${e.to}|${e.label}`;
     if (!edges.get(id) && nodes.get(e.from) && nodes.get(e.to)) {
       edges.add({ id, from: e.from, to: e.to, title: (e.label || "").toLowerCase().replace(/_/g, " ") });
     }
   });
-  if (replace) {
-    // graph baru: hitung tata letak dulu (tanpa animasi) supaya langsung tampil rapat & terbaca
-    net.stabilize(250);
-    net.fit({ animation: false });
-  }
-  fitSoon();
+  if (fresh.length) settle(replace, replace ? null : new Set(fresh.map((n) => n.id)));
 }
-function fitSoon() {
-  // fit setelah layout fisika tenang; timer cadangan bila event 'stabilized' tidak muncul
-  clearTimeout(fitTimer);
-  fitTimer = setTimeout(() => net.fit({ animation: { duration: 350 } }), 900);
-  net.once("stabilized", () => { clearTimeout(fitTimer); net.fit({ animation: { duration: 350 } }); });
+function settle(fit, movable) {
+  // hitung tata letak di belakang layar (tanpa animasi), lalu matikan fisika: graph berhenti bergerak
+  net.setOptions({ physics: { enabled: true } });
+  net.once("stabilizationIterationsDone", () => {
+    net.setOptions({ physics: { enabled: false } });
+    // ukuran kotak (termasuk label) baru akurat setelah node digambar sekali
+    net.once("afterDrawing", () => {
+      removeOverlaps(movable);
+      const pinned = nodes.get({ filter: (n) => n.fixed });
+      if (pinned.length) nodes.update(pinned.map((n) => ({ id: n.id, fixed: false })));
+      if (fit) fitReadable();
+    });
+    net.redraw();
+  });
+  net.stabilize(300);
+}
+function removeOverlaps(movable, pad = 8) {
+  // geser node yang kotaknya (termasuk label) masih bertumpuk; hanya node di `movable` yang boleh
+  // digeser (null = semua), sehingga saat ekspansi node lama tetap di tempatnya
+  const ids = nodes.getIds();
+  const can = ids.map((id) => !movable || movable.has(id));
+  const start = net.getPositions(ids);
+  const P = ids.map((id) => ({ x: start[id].x, y: start[id].y }));
+  const off = ids.map((id, k) => {
+    const b = net.getBoundingBox(id);
+    return [b.left - P[k].x, b.right - P[k].x, b.top - P[k].y, b.bottom - P[k].y];
+  });
+  for (let iter = 0; iter < 120; iter++) {
+    let moved = false;
+    for (let i = 0; i < ids.length; i++) {
+      for (let j = i + 1; j < ids.length; j++) {
+        if (!can[i] && !can[j]) continue;
+        const ox = Math.min(P[i].x + off[i][1], P[j].x + off[j][1]) - Math.max(P[i].x + off[i][0], P[j].x + off[j][0]) + pad;
+        const oy = Math.min(P[i].y + off[i][3], P[j].y + off[j][3]) - Math.max(P[i].y + off[i][2], P[j].y + off[j][2]) + pad;
+        if (ox <= 0 || oy <= 0) continue;
+        const horiz = ox < oy;
+        const sign = horiz ? (P[i].x <= P[j].x ? -1 : 1) : (P[i].y <= P[j].y ? -1 : 1);
+        const need = horiz ? ox : oy;
+        const di = can[i] && can[j] ? need / 2 : (can[i] ? need : 0);
+        const dj = can[i] && can[j] ? need / 2 : (can[j] ? need : 0);
+        if (horiz) { P[i].x += sign * di; P[j].x -= sign * dj; } else { P[i].y += sign * di; P[j].y -= sign * dj; }
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  ids.forEach((id, k) => { if (can[k]) net.moveNode(id, P[k].x, P[k].y); });
+}
+function fitReadable() {
+  // pas ke layar, tapi jangan zoom keluar sampai teks tak terbaca (lihat semuanya: tombol "Pas layar")
+  net.fit({ animation: false });
+  if (net.getScale() < 0.7) net.moveTo({ scale: 0.7, animation: false });
 }
 async function expand(id) {
   const g = await api(`/api/neighbors?node=${encodeURIComponent(id)}&limit=12`);
-  const n = nodes.get(id);
-  if (!n) addGraph({ nodes: [{ id, label: id, kind: "peneliti" }], edges: [] });
-  addGraph(g);
+  addGraph(g, { anchor: id });
+}
+async function showResearcherGraph(p) {
+  // node pusat harus ada lebih dulu, kalau tidak garis ke tetangganya ikut terbuang
+  const nb = await api(`/api/neighbors?node=${encodeURIComponent(p.author_id)}&limit=10`);
+  addGraph({ nodes: [{ id: p.author_id, label: p.name, kind: "peneliti", role: "query" }, ...nb.nodes],
+    edges: nb.edges }, { replace: true });
+  setGraphTitle(`Sekitar ${p.name}`);
 }
 function setGraphTitle(t) { $("#graph-title").textContent = t; }
 
@@ -179,11 +244,7 @@ async function openResearcher(id) {
         `<li>${esc(w.title)} <span class="meta">(${w.year ?? "-"}${w.venue ? ", " + esc(w.venue) : ""})</span></li>`).join("")}</ol>
     </article>`;
   $("#rec-panel").classList.remove("hidden");
-  // node pusat harus ada lebih dulu, kalau tidak garis ke tetangganya ikut terbuang
-  const nb = await api(`/api/neighbors?node=${encodeURIComponent(id)}&limit=10`);
-  addGraph({ nodes: [{ id: p.author_id, label: p.name, kind: "peneliti", role: "query" }, ...nb.nodes],
-    edges: nb.edges }, { replace: true });
-  setGraphTitle(`Sekitar ${p.name}`);
+  await showResearcherGraph(p);
   await loadRecs();
 }
 function recCard(r, i, onPath) {
@@ -286,8 +347,7 @@ function switchTab(name) {
 }
 document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => {
   switchTab(t.dataset.tab);
-  if (t.dataset.tab === "jelajah" && current && !nodes.length) guarded(() => expand(current.author_id));
-  else if (t.dataset.tab === "jelajah") fitSoon();
+  if (t.dataset.tab === "jelajah" && current && !nodes.length) guarded(() => showResearcherGraph(current));
 }));
 $("#search-form").addEventListener("submit", (e) => { e.preventDefault(); guarded(() => search($("#q").value.trim())); });
 $("#rec-form").addEventListener("change", () => guarded(loadRecs));
