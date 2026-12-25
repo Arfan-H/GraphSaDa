@@ -74,6 +74,30 @@ def test_with_params_does_not_touch_original(kg):
     assert v.half_life is None and v.beta["metode"] == 0.0
 
 
+def test_work_authors_match_authorships(kg, syn_data):
+    from collections import defaultdict
+    from common import read_csv
+    truth = defaultdict(set)
+    for r in read_csv(syn_data / "merged" / "authorships.csv"):
+        truth[r["work_id"]].add(r["author_id"])
+    multi = [w for w, aus in truth.items() if len(aus) >= 2 and w in kg.widx][:25]
+    assert multi
+    for w in multi:
+        got = {x["author_id"] for x in kg.work_detail(w)["authors"]}
+        assert got == truth[w]
+        nb = {n["id"] for n in kg.neighbors(w)["nodes"] if n["kind"] == "peneliti"}
+        assert nb == truth[w]
+    sims = kg.similar_works(work_id=multi[0], k=5)
+    for r in sims:
+        assert set(r["authors"]) <= {kg.names[kg.aidx[a]] for a in truth[r["work_id"]]}
+
+
+def test_top_k_ties_are_deterministic():
+    s = np.array([1.0, 3.0, 2.0, 2.0, 2.0, -np.inf, 2.0])
+    assert list(KG.top_k(s, 3)) == [1, 2, 3]
+    assert list(KG.top_k(s, 10)) == [1, 2, 3, 4, 6, 0]
+
+
 def test_cutoff_hides_future(syn_data):
     kg = KG(syn_data, cutoff=2020)
     assert np.nanmax(kg.years) <= 2020 and kg.ref_year == 2020

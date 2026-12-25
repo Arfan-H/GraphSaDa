@@ -24,12 +24,9 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from kgrec import METHODS, TYPE_LABEL, load_model
+from kgrec import METHODS, load_model
 
 WEB = Path(__file__).resolve().parent / "web"
-METHOD_LABEL = {"random": "Acak (batas bawah)", "populer": "Populer (produktivitas)", "teks": "Teks (TF-IDF)",
-                "konten": "Graph konten (meta-path)", "sosial": "Rekan dari rekan (Adamic-Adar)",
-                "graph": "Graph (konten + sosial)", "hibrida": "Hibrida (graph + teks)", "fastrp": "Embedding FastRP"}
 
 
 class TextQuery(BaseModel):
@@ -50,11 +47,7 @@ def create_app(data_dir, half_life=3.0, alpha=0.5, gamma=0.3, use_cache=True):
 
     @app.get("/api/meta")
     def meta():
-        s = kg.stats()
-        return {"stats": s, "institutions": kg.institutions(), "methods": [
-            {"id": m, "label": METHOD_LABEL[m]} for m in METHODS if m != "random"],
-            "type_labels": TYPE_LABEL, "params": {"half_life": kg.half_life, "alpha": kg.alpha, "gamma": kg.gamma,
-                                                  "ref_year": kg.ref_year}}
+        return kg.meta()
 
     @app.get("/api/search")
     def search(q: str = Query(..., min_length=2, max_length=100), institution: str | None = None,

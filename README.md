@@ -243,11 +243,18 @@ Ingin mencoba tanpa data asli? Jalankan pipeline pada data sintetis:
 
 ```bash
 python tools/make_synthetic.py --out demo_data
-python merge_dedup.py --data demo_data
+python merge_dedup.py --data demo_data --link-names
 python extract_llm.py run --data demo_data --provider kamus
 python extract_llm.py flatten --data demo_data --provider kamus
 python normalize_entities.py --data demo_data
 python app.py --data demo_data
+```
+
+Pratinjau statis tanpa server (mesin rekomendasi diporting ke JavaScript, hasilnya diuji sama
+dengan Python):
+
+```bash
+python tools/export_preview.py --data demo_data --out preview --single   # preview/graphsada_preview.html
 ```
 
 ## 12. Struktur output

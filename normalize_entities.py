@@ -324,6 +324,8 @@ def main():
             name = disp_counter.most_common(1)[0][0] if disp_counter else rep
             if name.isupper() and " " in name:      # judul kapital semua -> pakai kunci
                 name = rep
+            if name.islower():                        # "app reviews" -> "App reviews"
+                name = name[0].upper() + name[1:]
             acronym = Counter()
             for k in ks:
                 acronym.update(acrs[t][k])

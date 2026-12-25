@@ -55,7 +55,8 @@ CONSTRAINTS = [
 # Rekomendasi konten (M2-K) persis seperti kgrec.py: sum_tipe beta * cos(X_a, X_b)
 Q_RECOMMEND = """
 MATCH (a:Peneliti {id: $id})-[m1:MEMINATI]->(e:Entitas)<-[m2:MEMINATI]-(b:Peneliti)
-WHERE b <> a AND NOT EXISTS { (a)-[:MENULIS]->(:Publikasi)<-[:MENULIS]-(b) }
+WHERE b <> a AND toLower(b.nama) <> toLower(a.nama)
+  AND NOT EXISTS { (a)-[:MENULIS]->(:Publikasi)<-[:MENULIS]-(b) }
 WITH b, e, m1, m2, coalesce($beta[m1.tipe], 1.0) * m1.bobot_norm * m2.bobot_norm AS kontribusi
 ORDER BY kontribusi DESC
 WITH b, sum(kontribusi) AS skor,
@@ -75,7 +76,7 @@ WHERE y <> z
 WITH a, rekan, z, collect(DISTINCT y) AS tetangga
 UNWIND tetangga AS b
 WITH a, rekan, z, size(tetangga) AS derajat, b
-WHERE b <> a AND NOT b IN rekan
+WHERE b <> a AND NOT b IN rekan AND toLower(b.nama) <> toLower(a.nama)
 WITH b, sum(1.0 / log(CASE WHEN derajat < 2 THEN 2.0 ELSE toFloat(derajat) END)) AS adamic_adar,
      collect(DISTINCT z.nama)[0..3] AS lewat
 RETURN b.id AS id, b.nama AS nama, round(adamic_adar, 4) AS skor, lewat

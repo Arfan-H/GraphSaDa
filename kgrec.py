@@ -56,7 +56,10 @@ TYPE_LABEL = {"topik_oa": "Topik (OpenAlex)", "topik": "Topik", "metode": "Metod
               "dataset": "Dataset", "objek": "Objek"}
 DEFAULT_BETA = {"topik_oa": 1.0, "topik": 1.0, "metode": 1.0, "dataset": 0.5, "objek": 0.5}
 METHODS = ["random", "populer", "teks", "konten", "sosial", "graph", "hibrida", "fastrp"]
-CACHE_VERSION = 4
+METHOD_LABEL = {"random": "Acak (batas bawah)", "populer": "Populer (produktivitas)", "teks": "Teks (TF-IDF)",
+                "konten": "Graph konten (meta-path)", "sosial": "Rekan dari rekan (Adamic-Adar)",
+                "graph": "Graph (konten + sosial)", "hibrida": "Hibrida (graph + teks)", "fastrp": "Embedding FastRP"}
+CACHE_VERSION = 5
 
 STOP_ID = set("""ada adalah agar akan antara atas atau bagaimana bagi bahwa baik banyak beberapa
 belum berbagai berdasarkan berupa besar bisa dalam dan dapat dari daripada dengan di dilakukan
@@ -74,6 +77,12 @@ def norm_text(s):
     s = ascii_fold(s or "").lower()
     s = re.sub(r"[^a-z0-9+#.]+", " ", s)
     return f" {clean_ws(s)} "
+
+
+def rank_key(x):
+    """Kunci pengurutan: dibulatkan 6 desimal (-inf tetap) agar urutan seri tidak bergantung derau
+    floating point; web/preview_engine.js memakai aturan yang sama."""
+    return np.round(np.asarray(x, dtype=np.float64), 6)
 
 
 def minmax(s, mask):
@@ -167,6 +176,8 @@ class KG:
         A.sum_duplicates()
         A.data[:] = 1.0
         self.A = A
+        self.At = A.T.tocsr()           # publikasi x peneliti (penulis per publikasi)
+        self.At.sort_indices()
         self.n_works_author = np.asarray(A.sum(axis=1)).ravel()
 
         self.inst_names = {}
@@ -213,6 +224,8 @@ class KG:
         if not ids:
             return
         M = sparse.csr_matrix((vals, (rows, cols)), shape=(len(self.works), len(ids)))
+        M.sum_duplicates()
+        M.sort_indices()
         self.E[t] = M
         order = [None] * len(ids)
         for e, i in ids.items():
@@ -244,13 +257,17 @@ class KG:
             I = (self.A @ Dw @ self.E[t]).tocsr()
             df = np.asarray((I > 0).sum(axis=0)).ravel()
             idf = np.log((1.0 + active) / (1.0 + df)) + 1.0
+            I.sort_indices()
+            X = l2_rows(I @ sparse.diags(idf))
+            X.sort_indices()
             self.I[t] = I
             self.idf[t] = idf
-            self.X[t] = l2_rows(I @ sparse.diags(idf))
+            self.X[t] = X
         # graph co-author
         C = (self.A @ self.A.T).tocsr()
         C.setdiag(0)
         C.eliminate_zeros()
+        C.sort_indices()
         self.C = C
         Cb = C.copy()
         Cb.data[:] = 1.0
@@ -346,6 +363,17 @@ class KG:
         return emb
 
     # ------------------------------------------------------------------ skor
+    def same_name(self, a):
+        """Peneliti lain dengan nama ternormalisasi identik dengan a (hampir pasti orang yang sama yang
+        tercatat dua kali, mis. ID OpenAlex dan nama dari OAI)."""
+        groups = self.__dict__.get("_name_groups")
+        if groups is None:
+            groups = defaultdict(list)
+            for i, n in enumerate(self.names):
+                groups[norm_text(n)].append(i)
+            self._name_groups = groups
+        return [i for i in groups[norm_text(self.names[a])] if i != a]
+
     def candidate_mask(self, a=None, exclude_coauthors=True, institution=None, min_works=1):
         mask = self.n_works_author >= min_works
         if institution:
@@ -356,6 +384,7 @@ class KG:
             mask &= cache[inst]
         if a is not None:
             mask[a] = False
+            mask[self.same_name(a)] = False
             if exclude_coauthors:
                 mask[self.C[a].indices] = False
         return mask
@@ -378,7 +407,7 @@ class KG:
             R = self._text_model()[2]
             out["teks"] = (R @ R[a].T).toarray().ravel()
         if "fastrp" in need:
-            emb = self.fastrp()
+            emb = self.fastrp().astype(np.float64)
             out["fastrp"] = emb @ emb[a]
         if "populer" in need:
             out["populer"] = np.log1p(self.n_works_author)
@@ -408,12 +437,19 @@ class KG:
 
     @staticmethod
     def top_k(s, k):
+        """Indeks k skor tertinggi (skor turun, seri -> indeks naik). Skor dibulatkan 6 desimal
+        dulu, sehingga selisih derau floating point tidak menentukan urutan; deterministik, termasuk
+        untuk seri di batas peringkat ke-k, dan sama dengan web/preview_engine.js."""
         valid = np.isfinite(s)
         k = min(k, int(valid.sum()))
         if k <= 0:
             return np.array([], dtype=int)
-        idx = np.argpartition(-s, k - 1)[:k]
-        return idx[np.lexsort((idx, -s[idx]))]
+        key = rank_key(s)
+        kth = key[np.argpartition(-key, k - 1)[:k]].min()
+        better = np.flatnonzero(key > kth)
+        ties = np.flatnonzero(key == kth)[:k - len(better)]
+        idx = np.concatenate([better, ties])
+        return idx[np.lexsort((idx, -key[idx]))]
 
     # ------------------------------------------------------------------ API
     def author_index(self, author_id):
@@ -453,7 +489,7 @@ class KG:
             row = self.I[t][b]
             if row.nnz == 0:
                 continue
-            order = np.argsort(-row.data)[:per_type]
+            order = np.lexsort((row.indices, -rank_key(row.data)))[:per_type]
             out[t] = [{"entity_id": self.ent_ids[t][row.indices[i]], "name": self.ent_names[t][row.indices[i]],
                        "weight": round(float(row.data[i]), 3)} for i in order]
         return out
@@ -491,7 +527,7 @@ class KG:
             contrib = self.X[t][a].multiply(self.X[t][b]).tocsr()
             if contrib.nnz == 0:
                 continue
-            order = np.argsort(-contrib.data)[:per_type]
+            order = np.lexsort((contrib.indices, -rank_key(contrib.data)))[:per_type]
             items = []
             for i in order:
                 e = contrib.indices[i]
@@ -650,7 +686,7 @@ class KG:
         s[~mask] = -np.inf
         res = []
         for w in self.top_k(s, k):
-            authors = [self.names[a] for a in self.A[:, w].indices[:4]]
+            authors = [self.names[a] for a in self.At[w].indices[:4]]
             res.append({**{k_: self.works[w][k_] for k_ in ("work_id", "title", "year", "venue", "doi", "url")},
                         "authors": authors, "score": round(float(s[w]), 4)})
         return res
@@ -663,8 +699,16 @@ class KG:
             if row.nnz:
                 ents[t] = [{"entity_id": self.ent_ids[t][e], "name": self.ent_names[t][e]} for e in row.indices]
         return {**self.works[w], "abstract": self.works[w]["abstract"][:1500],
-                "authors": [{"author_id": self.author_ids[a], "name": self.names[a]} for a in self.A[:, w].indices],
+                "authors": [{"author_id": self.author_ids[a], "name": self.names[a]} for a in self.At[w].indices],
                 "entities": ents}
+
+    def meta(self):
+        """Ringkasan untuk antarmuka web (endpoint /api/meta dan pratinjau statis)."""
+        return {"stats": self.stats(), "institutions": self.institutions(),
+                "methods": [{"id": m, "label": METHOD_LABEL[m]} for m in METHODS if m != "random"],
+                "type_labels": TYPE_LABEL,
+                "params": {"half_life": self.half_life, "alpha": self.alpha, "gamma": self.gamma,
+                           "ref_year": self.ref_year}}
 
     def institutions(self):
         cnt = Counter(i for insts in self.author_inst for i in insts[:1])
@@ -675,7 +719,7 @@ class KG:
         a = self.author_index(author_id)
         works = sorted(self.A[a].indices, key=lambda w: -(self.works[w]["year"] or 0))
         co = self.C[a]
-        order = np.argsort(-co.data)[:10]
+        order = np.lexsort((co.indices, -co.data))[:10]
         timeline = Counter(self.works[w]["year"] for w in works if self.works[w]["year"])
         return {**self.author_card(a), "top_entities": self.top_entities(a, per_type=6),
                 "institutions": [self.inst_names.get(i, i) for i in self.author_inst[a]],
@@ -710,13 +754,13 @@ class KG:
                               "kind": "publikasi", "year": self.works[w]["year"]})
                 edges.append({"from": node_id, "to": self.works[w]["work_id"], "label": "MENULIS"})
             co = self.C[a]
-            for i in np.argsort(-co.data)[:limit // 2]:
+            for i in np.lexsort((co.indices, -co.data))[:limit // 2]:
                 z = co.indices[i]
                 nodes.append({"id": self.author_ids[z], "label": self.names[z], "kind": "peneliti"})
                 edges.append({"from": node_id, "to": self.author_ids[z], "label": "KOLABORASI"})
         elif node_id in self.widx:
             w = self.widx[node_id]
-            for a in self.A[:, w].indices:
+            for a in self.At[w].indices:
                 nodes.append({"id": self.author_ids[a], "label": self.names[a], "kind": "peneliti"})
                 edges.append({"from": self.author_ids[a], "to": node_id, "label": "MENULIS"})
             for t in self.types:
@@ -727,7 +771,7 @@ class KG:
         elif node_id in getattr(self, "ent_index", {}):
             t, e = self.ent_index[node_id]
             col = self.I[t][:, e].tocoo()
-            for i in np.argsort(-col.data)[:limit]:
+            for i in np.lexsort((col.row, -rank_key(col.data)))[:limit]:
                 a = col.row[i]
                 nodes.append({"id": self.author_ids[a], "label": self.names[a], "kind": "peneliti",
                               "weight": round(float(col.data[i]), 3)})

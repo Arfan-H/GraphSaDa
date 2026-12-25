@@ -67,7 +67,7 @@ def build_queries(kg, pairs, min_train_works, min_cand_works, institution, max_q
             continue
         if institution and institution not in kg.author_inst[a]:
             continue
-        old = set(kg.C[a].indices)
+        old = set(kg.C[a].indices) | set(kg.same_name(a))
         rel = {kg.aidx[b] for b in partners if b in kg.aidx}
         rel = {b for b in rel if b not in old and b != a and eligible[b]}
         if rel:

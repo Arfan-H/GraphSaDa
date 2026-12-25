@@ -15,6 +15,8 @@ let current = null;            // peneliti yang sedang dibuka
 let net = null, nodes = null, edges = null, fitTimer = null;
 
 async function api(path, opts = {}) {
+  // Pratinjau statis (tools/export_preview.py) memasang mesin rekomendasi di browser sebagai STATIC_API.
+  if (window.STATIC_API) return window.STATIC_API(path, opts);
   const res = await fetch(path, opts);
   if (!res.ok) {
     let detail = res.statusText;
@@ -56,13 +58,24 @@ function initGraph() {
     const n = nodes.get(p.nodes[0]);
     if (n && n.kind === "peneliti") { switchTab("cari"); guarded(() => openResearcher(n.id)); }
   });
+  drawLegend();
+  $("#graph-reset").addEventListener("click", () => { nodes.clear(); edges.clear(); setGraphTitle("Graph"); });
+  // tema bisa diganti penampil (atribut data-theme): warnai ulang graph & legenda
+  new MutationObserver(() => {
+    net.setOptions({ nodes: { font: { color: css("--text") } },
+      edges: { color: { color: css("--edge"), highlight: css("--accent") }, font: { color: css("--muted") } } });
+    nodes.update(nodes.get().map((v) => styleNode(v.raw)));
+    drawLegend();
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+}
+function drawLegend() {
   $("#legend").innerHTML = KINDS.map((k) =>
     `<span><i style="background:${css("--" + k)}"></i>${esc(KIND_LABEL[k])}</span>`).join("");
-  $("#graph-reset").addEventListener("click", () => { nodes.clear(); edges.clear(); setGraphTitle("Graph"); });
 }
 function styleNode(n) {
   const color = css("--" + n.kind) || css("--muted");
-  const base = { id: n.id, kind: n.kind, title: n.kind === "publikasi" ? `${n.label} (${n.year ?? "-"})` : n.label };
+  const base = { id: n.id, kind: n.kind, raw: n,
+    title: n.kind === "publikasi" ? `${n.label} (${n.year ?? "-"})` : n.label };
   const short = (s, m) => (s.length > m ? s.slice(0, m - 1) + "…" : s);
   if (n.kind === "peneliti") {
     const query = n.role === "query", cand = n.role === "kandidat";
@@ -87,6 +100,11 @@ function addGraph(g, { replace = false } = {}) {
       edges.add({ id, from: e.from, to: e.to, title: (e.label || "").toLowerCase().replace(/_/g, " ") });
     }
   });
+  if (replace) {
+    // graph baru: hitung tata letak dulu (tanpa animasi) supaya langsung tampil rapat & terbaca
+    net.stabilize(250);
+    net.fit({ animation: false });
+  }
   fitSoon();
 }
 function fitSoon() {
@@ -161,9 +179,10 @@ async function openResearcher(id) {
         `<li>${esc(w.title)} <span class="meta">(${w.year ?? "-"}${w.venue ? ", " + esc(w.venue) : ""})</span></li>`).join("")}</ol>
     </article>`;
   $("#rec-panel").classList.remove("hidden");
-  addGraph(await api(`/api/neighbors?node=${encodeURIComponent(id)}&limit=10`), { replace: true });
-  addGraph({ nodes: [{ id: p.author_id, label: p.name, kind: "peneliti", role: "query" }], edges: [] });
-  nodes.update(styleNode({ id: p.author_id, label: p.name, kind: "peneliti", role: "query" }));
+  // node pusat harus ada lebih dulu, kalau tidak garis ke tetangganya ikut terbuang
+  const nb = await api(`/api/neighbors?node=${encodeURIComponent(id)}&limit=10`);
+  addGraph({ nodes: [{ id: p.author_id, label: p.name, kind: "peneliti", role: "query" }, ...nb.nodes],
+    edges: nb.edges }, { replace: true });
   setGraphTitle(`Sekitar ${p.name}`);
   await loadRecs();
 }

@@ -204,20 +204,21 @@ LAST = ["Santoso", "Rahmawati", "Wijaya", "Kurniawan", "Pratama", "Lestari", "Sa
         "Prasetyo", "Suryani", "Gunawan", "Fauzi", "Halim", "Yulianti", "Siregar", "Nasution"]
 DEGREES = [", S.Kom., M.Kom.", ", S.T., M.T.", ", M.Kom.", ", S.Si., M.Si.", ""]
 
+# Semua nama institusi & jurnal FIKTIF (tidak merujuk lembaga/jurnal sungguhan).
 INSTITUTIONS = [
-    ("I4210110001", "Universitas Negeri Surabaya", "ID", "education", "02xyz0001"),
-    ("I4210110002", "Institut Teknologi Sepuluh Nopember", "ID", "education", "02xyz0002"),
-    ("I4210110003", "Universitas Brawijaya", "ID", "education", "02xyz0003"),
-    ("I4210110004", "Universitas Gadjah Mada", "ID", "education", "02xyz0004"),
-    ("I4210110005", "Universiti Teknologi Malaysia", "MY", "education", "02xyz0005"),
+    ("I4210110001", "Universitas Nusantara Contoh", "ID", "education", "02xyz0001"),
+    ("I4210110002", "Institut Teknologi Samudra Contoh", "ID", "education", "02xyz0002"),
+    ("I4210110003", "Universitas Merapi Contoh", "ID", "education", "02xyz0003"),
+    ("I4210110004", "Universitas Kenari Contoh", "ID", "education", "02xyz0004"),
+    ("I4210110005", "Universiti Selat Contoh", "MY", "education", "02xyz0005"),
 ]
-LOCAL_VENUES = [("S100001", "Jurnal Informatika dan Sistem Informasi"),
-                ("S100002", "Jurnal Teknologi dan Sistem Komputer"),
-                ("S100003", "Jurnal RESTI (Rekayasa Sistem dan Teknologi Informasi)")]
-INTL_VENUES = [("S200001", "IEEE Access"), ("S200002", "Journal of Physics: Conference Series"),
-               ("S200003", "Procedia Computer Science")]
-OAI_JOURNAL = {"S100001": ("JISI UNESA", "jisi.unesa.example"),
-               "S100002": ("JTSK", "jtsk.example")}
+LOCAL_VENUES = [("S100001", "Jurnal Contoh Informatika dan Sistem Informasi"),
+                ("S100002", "Jurnal Contoh Teknologi Komputer"),
+                ("S100003", "Jurnal Contoh Rekayasa Data")]
+INTL_VENUES = [("S200001", "Example Journal of Data Science"), ("S200002", "Example Conference on Computing"),
+               ("S200003", "Example Proceedings in Informatics")]
+OAI_JOURNAL = {"S100001": ("JCIS Contoh", "jcis.contoh.example"),
+               "S100002": ("JCTK Contoh", "jctk.contoh.example")}
 
 
 def era_weight(m, year):
@@ -325,7 +326,7 @@ class Gen:
         if len(active) < 2:
             return None
         r = rng.random()
-        friends = [q for q in self.collab[lead] if q in self.people and self.people[q]["kind"] == "lecturer"]
+        friends = sorted(q for q in self.collab[lead] if q in self.people and self.people[q]["kind"] == "lecturer")
         if r < 0.45 and friends:
             return rng.choice(friends)
         if r < 0.65 and friends:

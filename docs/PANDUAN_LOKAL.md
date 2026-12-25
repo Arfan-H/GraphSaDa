@@ -161,6 +161,10 @@ python app.py --data data --params data/eval/sensitivity/best_params.json
 Buka http://localhost:8000. Pemuatan pertama membangun model (lalu disimpan di
 `data/kg/cache/`), sehingga pemuatan berikutnya lebih cepat.
 
+Untuk demo tanpa server (mis. di laptop penguji), buat satu file HTML yang berjalan offline:
+`python tools/export_preview.py --data data --out preview --single`. File ini memuat seluruh
+data (nama, judul, abstrak), jadi pertimbangkan siapa yang menerimanya.
+
 ## Peta hasil ke BAB IV
 
 | BAB IV | Sumber |

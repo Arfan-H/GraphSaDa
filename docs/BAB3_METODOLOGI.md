@@ -228,7 +228,10 @@ disimpan sebagai relasi `MEMINATI` (properti `bobot` = $I$, `bobot_norm` = $X$).
 ## 3.8 Metode Rekomendasi
 
 Untuk peneliti acuan $a$ dan kandidat $b$ ($b \ne a$, $b$ belum pernah menjadi rekan penulis
-$a$), dihitung skor berikut.
+$a$), dihitung skor berikut. Kandidat yang namanya identik dengan $a$ setelah normalisasi juga
+disingkirkan, karena hampir pasti orang yang sama yang tercatat dua kali (ID OpenAlex dan nama
+dari OAI). Urutan akhir memakai skor yang dibulatkan enam desimal, dan skor seri dipecah berdasarkan
+indeks, sehingga hasilnya deterministik.
 
 **B0, B1 (batas bawah).** Acak, dan popularitas $\log(1+|P(b)|)$.
 
@@ -366,5 +369,5 @@ pada peneliti di lingkup kampus dan memakai relasi metode/dataset/objek.
 | Driver neo4j (Python) | **[ISI]** |
 | FastAPI / Uvicorn | **[ISI]** |
 | Anthropic Python SDK | **[ISI]** |
-| vis-network | 10.3.7 |
+| vis-network | 10.1.7 |
 | Perangkat keras | **[ISI: CPU, RAM]** |
