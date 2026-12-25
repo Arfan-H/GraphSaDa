@@ -1,3 +1,12 @@
 requests>=2.28
-pypdf>=4.0        # ekstraksi teks PDF (harvest_pdf.py extract)
-# PyMuPDF>=1.24   # opsional: ekstraksi teks lebih cepat & rapi, otomatis dipakai jika terpasang
+pypdf>=4.0          # ekstraksi teks PDF (harvest_pdf.py extract)
+numpy>=1.24
+scipy>=1.10
+scikit-learn>=1.3   # TF-IDF, kemiripan string
+matplotlib>=3.7     # grafik evaluasi
+anthropic>=2.25     # extract_llm.py --provider anthropic (Python >= 3.10)
+neo4j>=5.20         # upload_aura.py
+fastapi>=0.110      # app.py
+uvicorn>=0.29       # app.py
+# PyMuPDF>=1.24     # opsional: ekstraksi teks PDF lebih cepat & rapi, otomatis dipakai jika terpasang
+# pytest>=8         # menjalankan tests/

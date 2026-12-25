@@ -257,10 +257,17 @@ class Gen:
     def new_person(self, kind, inst, name=None):
         rng = self.rng
         if name is None:
-            while True:
-                name = f"{rng.choice(FIRST)} {rng.choice(LAST)}"
-                if kind == "student" or all(p["name"] != name for p in self.people.values()):
-                    break
+            name = f"{rng.choice(FIRST)} {rng.choice(LAST)}"
+            if kind == "lecturer":
+                # nama dosen dibuat unik; bila kombinasi habis, tambahkan nama tengah
+                taken = getattr(self, "_lecturer_names", set())
+                tries = 0
+                while name in taken:
+                    tries += 1
+                    first, last = rng.choice(FIRST), rng.choice(LAST)
+                    name = f"{first} {rng.choice(FIRST)} {last}" if tries > 20 else f"{first} {last}"
+                taken.add(name)
+                self._lecturer_names = taken
         pid = f"A{self.next_author}"
         self.next_author += 1
         self.people[pid] = {"id": pid, "name": name, "kind": kind, "inst": inst,
@@ -299,25 +306,38 @@ class Gen:
             return {p["secondary"]}
         return {p["primary"]}
 
+    def year_index(self, year):
+        """Dosen aktif per tahun & per minat saat itu (dicache: pemilihan rekan jadi O(1))."""
+        if not hasattr(self, "_yidx"):
+            self._yidx = {}
+        if year not in self._yidx:
+            active = [q for q in self.lecturers if self.people[q]["start"] <= year]
+            by_c = defaultdict(list)
+            for q in active:
+                for c in self.current_interest(q, year):
+                    by_c[c].append(q)
+            self._yidx[year] = (active, by_c)
+        return self._yidx[year]
+
     def pick_partner(self, lead, year):
         rng = self.rng
-        others = [q for q in self.lecturers if q != lead and self.people[q]["start"] <= year]
-        if not others:
+        active, by_c = self.year_index(year)
+        if len(active) < 2:
             return None
         r = rng.random()
         friends = [q for q in self.collab[lead] if q in self.people and self.people[q]["kind"] == "lecturer"]
         if r < 0.45 and friends:
             return rng.choice(friends)
-        if r < 0.65:
-            fof = {z for f in friends for z in self.collab[f]
+        if r < 0.65 and friends:
+            sample = rng.sample(friends, min(len(friends), 8))
+            fof = {z for f in sample for z in self.collab[f]
                    if z != lead and z not in self.collab[lead] and self.people[z]["kind"] == "lecturer"}
             if fof:
                 return rng.choice(sorted(fof))
-        mine = self.current_interest(lead, year)
-        same = [q for q in others if self.current_interest(q, year) & mine]
+        same = [q for c in self.current_interest(lead, year) for q in by_c.get(c, []) if q != lead]
         if same:
             return rng.choice(same)
-        return rng.choice(others)
+        return rng.choice([q for q in active if q != lead] or [None])
 
     def student_for(self, lec, year):
         rng = self.rng

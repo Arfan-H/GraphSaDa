@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GraphSaDa · Peta Kolaborasi Riset</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <div>
+      <h1>GraphSaDa</h1>
+      <p>Temukan rekan riset lewat knowledge graph publikasi</p>
+    </div>
+  </div>
+  <div id="stats" class="stats" aria-live="polite">Memuat model ...</div>
+</header>
+
+<nav class="tabs" role="tablist" aria-label="Mode">
+  <button class="tab active" role="tab" aria-selected="true" data-tab="cari">Cari peneliti</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="topik">Dari topik / abstrak</button>
+  <button class="tab" role="tab" aria-selected="false" data-tab="jelajah">Jelajah graph</button>
+</nav>
+
+<main class="layout">
+  <section class="left" aria-label="Panel utama">
+    <div id="error" class="error hidden" role="alert"></div>
+
+    <div class="pane" id="pane-cari">
+      <form id="search-form" class="row">
+        <label class="sr-only" for="q">Nama peneliti</label>
+        <input id="q" placeholder="Nama peneliti, mis. Santoso" autocomplete="off" minlength="2" required>
+        <button type="submit" class="primary">Cari</button>
+      </form>
+      <ul id="search-results" class="list"></ul>
+      <div id="profile"></div>
+      <div id="rec-panel" class="hidden">
+        <div class="section-head">
+          <h2>Rekomendasi kolaborator baru</h2>
+        </div>
+        <form id="rec-form" class="controls">
+          <label>Metode
+            <select id="method"></select>
+          </label>
+          <label>Kandidat dari
+            <select id="inst-filter" class="inst-select"><option value="">semua institusi</option></select>
+          </label>
+          <label>Min. karya
+            <select id="min-works"><option>1</option><option selected>2</option><option>3</option><option>5</option></select>
+          </label>
+          <label class="check"><input type="checkbox" id="include-co"> sertakan rekan lama</label>
+        </form>
+        <div id="recs"></div>
+      </div>
+    </div>
+
+    <div class="pane hidden" id="pane-topik">
+      <form id="topic-form">
+        <label for="topic-text" class="label">Judul, abstrak, atau topik yang ingin diteliti</label>
+        <textarea id="topic-text" rows="5" required minlength="3"
+          placeholder="Contoh: Analisis sentimen ulasan aplikasi menggunakan IndoBERT dan data Twitter"></textarea>
+        <div class="row">
+          <select id="topic-inst" class="inst-select" aria-label="Institusi"><option value="">semua institusi</option></select>
+          <select id="topic-min" aria-label="Minimal karya">
+            <option value="1">min. 1 karya</option><option value="2" selected>min. 2 karya</option>
+            <option value="3">min. 3 karya</option><option value="5">min. 5 karya</option>
+          </select>
+          <button type="submit" class="primary">Cari peneliti &amp; publikasi</button>
+        </div>
+      </form>
+      <div id="topic-matched"></div>
+      <div id="topic-results"></div>
+      <div id="topic-works-wrap" class="hidden">
+        <h2>Publikasi serupa</h2>
+        <ol id="topic-works" class="works"></ol>
+      </div>
+    </div>
+
+    <div class="pane hidden" id="pane-jelajah">
+      <p class="hint">Klik sebuah node di graph untuk membuka tetangganya dan melihat detailnya.
+        Mulai dari peneliti yang sedang dibuka, atau cari peneliti dulu di tab pertama.</p>
+      <div id="node-info"></div>
+    </div>
+  </section>
+
+  <section class="right" aria-label="Graph">
+    <div class="graph-head">
+      <strong id="graph-title">Graph</strong>
+      <div class="legend" id="legend"></div>
+      <button id="graph-reset" type="button" class="ghost">Bersihkan</button>
+    </div>
+    <div id="graph" role="img" aria-label="Visualisasi knowledge graph"></div>
+  </section>
+</main>
+
+<footer class="foot">Skor & penjelasan dihitung dari publikasi; bobot waktu memberi nilai lebih pada karya terbaru.</footer>
+
+<script src="/static/vendor/vis-network.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

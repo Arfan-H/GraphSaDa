@@ -419,9 +419,9 @@ class KG:
         return self.aidx[author_id]
 
     def recommend(self, author_id, k=10, method="hibrida", exclude_coauthors=True, institution=None,
-                  alpha=None, gamma=None, explain=False):
+                  alpha=None, gamma=None, explain=False, min_works=1):
         a = self.author_index(author_id)
-        mask = self.candidate_mask(a, exclude_coauthors, institution)
+        mask = self.candidate_mask(a, exclude_coauthors, institution, min_works=min_works)
         s, comp = self.scores(a, method, mask, alpha, gamma)
         out = []
         for b in self.top_k(s, k):
@@ -470,8 +470,8 @@ class KG:
             self._Ew[t] = (l2_rows(self.E[t] @ sparse.diags(idf_w)), idf_w)
         return self._Ew[t]
 
-    def explain(self, a_id, b_id):
-        return self.explain_idx(self.author_index(a_id), self.author_index(b_id))
+    def explain(self, a_id, b_id, per_type=3, works_per_entity=2):
+        return self.explain_idx(self.author_index(a_id), self.author_index(b_id), per_type, works_per_entity)
 
     def explain_idx(self, a, b, per_type=3, works_per_entity=2):
         shared = {}
@@ -574,9 +574,9 @@ class KG:
                 found[t] = hits
         return found
 
-    def query_text(self, text, k=10, method="hibrida", institution=None, alpha=None):
+    def query_text(self, text, k=10, method="hibrida", institution=None, alpha=None, min_works=1):
         alpha = self.alpha if alpha is None else alpha
-        mask = self.candidate_mask(None, institution=institution)
+        mask = self.candidate_mask(None, institution=institution, min_works=min_works)
         matched = self.match_entities(text)
         konten = np.zeros(len(self.author_ids))
         for t, idxs in matched.items():
@@ -599,15 +599,19 @@ class KG:
         for b in self.top_k(s, k):
             item = self.author_card(b)
             item["score"] = round(float(s[b]), 4)
-            reasons = []
+            reasons, have_ids = [], []
             for t, idxs in matched.items():
                 row = self.I[t][b]
-                have = [self.ent_names[t][i] for i in idxs if row[0, i] > 0]
+                have = [i for i in idxs if row[0, i] > 0]
                 if have:
-                    reasons.append(f"{TYPE_LABEL[t]}: " + ", ".join(have[:3]))
+                    reasons.append(f"{TYPE_LABEL[t]}: " + ", ".join(self.ent_names[t][i] for i in have[:3]))
+                    have_ids += [self.ent_ids[t][i] for i in have]
             item["explanation"] = reasons or ["Kemiripan kata dengan judul/abstrak peneliti."]
+            item["matched_entities"] = have_ids
             out.append(item)
         return {"matched": {t: [self.ent_names[t][i] for i in idxs] for t, idxs in matched.items()},
+                "matched_ids": {t: [{"id": self.ent_ids[t][i], "name": self.ent_names[t][i]} for i in idxs]
+                                for t, idxs in matched.items()},
                 "results": out}
 
     # ---- paper serupa (ala "similar work" ResearchRabbit)
@@ -642,6 +646,21 @@ class KG:
             res.append({**{k_: self.works[w][k_] for k_ in ("work_id", "title", "year", "venue", "doi", "url")},
                         "authors": authors, "score": round(float(s[w]), 4)})
         return res
+
+    def work_detail(self, work_id):
+        w = self.widx[work_id]
+        ents = {}
+        for t in self.types:
+            row = self.E[t][w]
+            if row.nnz:
+                ents[t] = [{"entity_id": self.ent_ids[t][e], "name": self.ent_names[t][e]} for e in row.indices]
+        return {**self.works[w], "abstract": self.works[w]["abstract"][:1500],
+                "authors": [{"author_id": self.author_ids[a], "name": self.names[a]} for a in self.A[:, w].indices],
+                "entities": ents}
+
+    def institutions(self):
+        cnt = Counter(i for insts in self.author_inst for i in insts[:1])
+        return [{"id": i, "name": self.inst_names.get(i, i), "n_authors": n} for i, n in cnt.most_common()]
 
     # ---- profil & eksplorasi graph
     def profile(self, author_id, n_recent=8):

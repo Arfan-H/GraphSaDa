@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 
 from common import corpus_paths, log, read_csv, to_int, write_csv
-from kgrec import KG, METHODS, needs
+from kgrec import KG, METHODS, minmax, needs
 
 KS = (5, 10, 20)
 
@@ -340,9 +340,13 @@ def cmd_sensitivity(args):
             mask = kg.candidate_mask(a, True, args.institution, min_works=args.min_cand_works)
             comp = kg.component_scores(a, {"konten", "sosial", "teks"})
             acc[("konten", None, None)].append(rank_metrics(kg.compose(comp, "konten", mask), rel)[metric])
+            # sama dengan kg.compose(..., "hibrida"), tetapi min-max dihitung sekali per query
+            mk, ms, mt = (minmax(comp[c], mask) for c in ("konten", "sosial", "teks"))
             for g in gammas:
+                graph = (1 - g) * mk + g * ms
                 for al in alphas:
-                    s = kg.compose(comp, "hibrida", mask, alpha=al, gamma=g)
+                    s = al * graph + (1 - al) * mt
+                    s[~mask] = -np.inf
                     acc[("hibrida", al, g)].append(rank_metrics(s, rel)[metric])
         for (m, al, g), vals in acc.items():
             rows.append({"half_life": h if h else "inf", "metode": m, "alpha": al if al is not None else "",
